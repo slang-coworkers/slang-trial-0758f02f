@@ -4693,6 +4693,17 @@ attribute_syntax [noinline] : NoInlineAttribute;
 __attributeTarget(DeclBase)
 attribute_syntax [deprecated(message: String)] : DeprecatedAttribute;
 
+/// Mark a declaration as deprecated from a Slang language version on: a use from a module compiled
+/// with `version` (for example `2025`) or a later language version produces a warning with `message`.
+__attributeTarget(DeclBase)
+attribute_syntax [DeprecatedSince(version: int, message: String)] : DeprecatedSinceAttribute;
+
+/// Mark a declaration as removed from a Slang language version on: a use from a module compiled
+/// with `version` or a later language version produces an error with `message`, which replaces the
+/// warning of a `[DeprecatedSince]` that also applies.
+__attributeTarget(DeclBase)
+attribute_syntax [RemovedSince(version: int, message: String)] : RemovedSinceAttribute;
+
 /// Controls the behavior of the compiler when a differentiable function is detected to have side-effects.
 /// @category misc_types
 enum SideEffectBehavior

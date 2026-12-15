@@ -1113,6 +1113,32 @@ Modifier* SemanticsVisitor::validateAttribute(
 
         deprecatedAttr->message = message;
     }
+    else if (auto gatedAttr = as<LanguageVersionGatedAttribute>(attr))
+    {
+        if (attr->args.getCount() != 2)
+        {
+            getSink()->diagnose(Diagnostics::AttributeArgumentCountMismatch{
+                .attrName = attr->keywordName,
+                .expected = "2",
+                .provided = (int64_t)attr->args.getCount(),
+                .attr = attr});
+            return nullptr;
+        }
+        auto versionVal = checkConstantIntVal(attr->args[0]);
+        if (!versionVal)
+            return nullptr;
+        const auto version = versionVal->getValue();
+        if (version != int(version) || !isValidSlangLanguageVersion(int(version)))
+        {
+            getSink()->diagnose(Diagnostics::UnknownLanguageVersion{
+                .version = String(version),
+                .location = attr->args[0]->loc});
+            return nullptr;
+        }
+        if (!checkLiteralStringVal(attr->args[1], &gatedAttr->message))
+            return nullptr;
+        gatedAttr->languageVersion = SlangLanguageVersion(version);
+    }
     else if (auto knownBuiltinAttr = as<KnownBuiltinAttribute>(attr))
     {
         SLANG_ASSERT(attr->args.getCount() == 1);

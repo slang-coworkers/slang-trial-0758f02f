@@ -5927,6 +5927,12 @@ Decl* Parser::ParseGLSLInterfaceBlock()
 static EnumCaseDecl* parseEnumCaseDecl(Parser* parser)
 {
     EnumCaseDecl* decl = parser->astBuilder->create<EnumCaseDecl>();
+
+    // Only bracketed attributes are accepted, since a case may be named like a modifier keyword.
+    Modifier** modifierLink = &decl->modifiers.first;
+    while (peekTokenType(parser) == TokenType::LBracket)
+        ParseSquareBracketAttributes(parser, &modifierLink);
+
     parser->FillPosition(decl);
 
     decl->nameAndLoc = expectIdentifier(parser);
