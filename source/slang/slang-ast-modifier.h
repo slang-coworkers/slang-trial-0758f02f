@@ -1988,6 +1988,29 @@ class DeprecatedAttribute : public Attribute
     FIDDLE() String message;
 };
 
+/// Base of `[DeprecatedSince(version, "message")]`, which raises a warning, and
+/// `[RemovedSince(version, "message")]`, which raises an error instead, when the target is
+/// used by a module compiled with the Slang language version `version` or later.
+FIDDLE(abstract)
+class LanguageVersionGatedAttribute : public Attribute
+{
+    FIDDLE(...)
+    FIDDLE() SlangLanguageVersion languageVersion = SLANG_LANGUAGE_VERSION_UNKNOWN;
+    FIDDLE() String message;
+};
+
+FIDDLE()
+class DeprecatedSinceAttribute : public LanguageVersionGatedAttribute
+{
+    FIDDLE(...)
+};
+
+FIDDLE()
+class RemovedSinceAttribute : public LanguageVersionGatedAttribute
+{
+    FIDDLE(...)
+};
+
 FIDDLE()
 class NonCopyableTypeAttribute : public Attribute
 {

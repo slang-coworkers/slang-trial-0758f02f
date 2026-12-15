@@ -299,6 +299,51 @@ ContainerDecl* isStaticScopeDecl(Decl* decl)
     return nullptr;
 }
 
+// Finds the earliest attribute of type `T` on `decl` that is in effect at `version`.
+template<typename T>
+static T* findLanguageVersionAttr(Decl* decl, SlangLanguageVersion version)
+{
+    // The parser puts the attributes of a generic declaration on its inner declaration.
+    if (auto genericDecl = as<GenericDecl>(decl))
+        decl = genericDecl->inner;
+
+    T* result = nullptr;
+    for (auto attr : decl->getModifiersOfType<T>())
+    {
+        if (attr->languageVersion <= version &&
+            (!result || attr->languageVersion < result->languageVersion))
+            result = attr;
+    }
+    return result;
+}
+
+// Finds the attribute of type `T` in effect for a reference to `decl`.
+template<typename T>
+static T* findLanguageVersionAttrForReference(Decl* decl, SlangLanguageVersion version)
+{
+    // An unscoped enum case is used through an alias that the parser synthesizes at the case's
+    // location. Such a use does not name the enum, so the enum's attributes apply as well.
+    auto alias = as<LetDecl>(decl);
+    auto caseExpr = alias ? as<VarExpr>(alias->initExpr) : nullptr;
+    auto caseDecl = caseExpr ? as<EnumCaseDecl>(caseExpr->declRef.getDecl()) : nullptr;
+    const bool isUnscopedEnumCase = caseDecl && caseDecl->loc == alias->loc;
+    if (isUnscopedEnumCase)
+        decl = caseDecl;
+
+    // Code never names an extension, so the attributes of an extension, or of a generic around
+    // it, apply to its members.
+    for (; decl; decl = decl->parentDecl)
+    {
+        if (auto attr = findLanguageVersionAttr<T>(decl, version))
+            return attr;
+        auto parent = decl->parentDecl;
+        if (!as<GenericDecl>(parent) && !as<ExtensionDecl>(parent) &&
+            !(isUnscopedEnumCase && as<EnumDecl>(parent)))
+            break;
+    }
+    return nullptr;
+}
+
 void SemanticsVisitor::diagnoseDeprecatedDeclRefUsage(
     DeclRef<Decl> declRef,
     SourceLoc loc,
@@ -318,10 +363,12 @@ void SemanticsVisitor::diagnoseDeprecatedDeclRefUsage(
     // What we do instead is see if there's already been a declRef
     // constructed for this expression and rest assured that it's already
     // had a diagnostic emitted.
+    //
+    // A constructor is an exception: the function expression named its type, not the constructor.
     auto originalAppExpr = as<AppExprBase>(originalExpr);
     auto originalAppFunDecl =
         originalAppExpr ? as<DeclRefExpr>(originalAppExpr->functionExpr) : nullptr;
-    if (originalAppFunDecl && originalAppFunDecl->declRef)
+    if (originalAppFunDecl && originalAppFunDecl->declRef && !declRef.as<ConstructorDecl>())
     {
         return;
     }
@@ -330,6 +377,66 @@ void SemanticsVisitor::diagnoseDeprecatedDeclRefUsage(
         getSink()->diagnose(Diagnostics::DeprecatedUsage{
             .declName = declRef.getName(),
             .message = deprecatedAttr->message,
+            .location = loc});
+    }
+
+    auto module = getShared()->getModule();
+    if (!module)
+        return;
+    const auto version = module->getModuleDecl()->languageVersion;
+
+    auto decl = declRef.getDecl();
+    auto removedAttr = findLanguageVersionAttrForReference<RemovedSinceAttribute>(decl, version);
+    auto deprecatedSinceAttr =
+        removedAttr ? nullptr
+                    : findLanguageVersionAttrForReference<DeprecatedSinceAttribute>(decl, version);
+    if (!removedAttr && !deprecatedSinceAttr)
+        return;
+
+    // A removed declaration may still use removed ones, and a deprecated or removed one may
+    // still use deprecated ones; a deprecated one stays usable, so its use of a removed one is an
+    // error. Compiler-generated code runs in a synthesized declaration, or builds its reference
+    // without an expression or already resolved, as a constructor initializing a field does.
+    auto originalDeclRefExpr = as<DeclRefExpr>(originalExpr);
+    if (!originalExpr || (originalDeclRefExpr && originalDeclRefExpr->declRef))
+        return;
+    Decl* useSite = getDeclBeingChecked();
+    if (!useSite && getOuterScope())
+        useSite = getOuterScope()->containerDecl;
+    for (auto d = useSite; d; d = d->parentDecl)
+    {
+        if (d->hasModifier<SynthesizedModifier>() ||
+            findLanguageVersionAttr<RemovedSinceAttribute>(d, version) ||
+            (deprecatedSinceAttr && findLanguageVersionAttr<DeprecatedSinceAttribute>(d, version)))
+            return;
+    }
+
+    // The parser checks the base of a generic application to disambiguate `<` and the checker
+    // checks it again, so a use is reported once. Only a report to the real sink is remembered, so
+    // that a speculative check reporting to a scratch sink cannot hide the real report.
+    auto report = [&](auto const& diagnostic)
+    {
+        if (getSink() == getShared()->getSink())
+            diagnoseOnce(diagnostic);
+        else
+            getSink()->diagnose(diagnostic);
+    };
+    auto typeDecl = declRef.as<ConstructorDecl>() ? as<AggTypeDecl>(decl->parentDecl) : nullptr;
+    auto declName = typeDecl ? typeDecl->getName() : declRef.getName();
+    if (removedAttr)
+    {
+        report(Diagnostics::RemovedSinceUsage{
+            .declName = declName,
+            .version = removedAttr->languageVersion,
+            .message = removedAttr->message,
+            .location = loc});
+    }
+    else
+    {
+        report(Diagnostics::DeprecatedSinceUsage{
+            .declName = declName,
+            .version = deprecatedSinceAttr->languageVersion,
+            .message = deprecatedSinceAttr->message,
             .location = loc});
     }
 }
