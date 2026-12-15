@@ -1973,6 +1973,7 @@ void SemanticsVisitor::ensureDecl(Decl* decl, DeclCheckState state, SemanticsCon
             baseContext ? SemanticsContext(*baseContext) : SemanticsContext(getShared());
         if (outerScope)
             subContext = subContext.withOuterScope(outerScope);
+        subContext.setDeclBeingChecked(decl);
         _dispatchDeclCheckingVisitor(decl, nextState, subContext);
 
         // In the common case, the visitor will have done the necessary

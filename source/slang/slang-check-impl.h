@@ -1081,6 +1081,8 @@ public:
 
     FunctionDeclBase* getParentFuncOfVisitor() { return m_parentFunc; }
     void setParentFuncOfVisitor(FunctionDeclBase* funcDecl) { m_parentFunc = funcDecl; }
+    Decl* getDeclBeingChecked() { return m_declBeingChecked; }
+    void setDeclBeingChecked(Decl* decl) { m_declBeingChecked = decl; }
 
     SemanticsContext withParentFunc(FunctionDeclBase* parentFunc)
     {
@@ -1319,6 +1321,9 @@ protected:
 
     /// The parent function (if any) that surrounds the statement being checked.
     FunctionDeclBase* m_parentFunc = nullptr;
+
+    /// The declaration that `ensureDecl` is checking, including its initializer or body.
+    Decl* m_declBeingChecked = nullptr;
 
     DifferentiableAttribute* m_parentDifferentiableAttr = nullptr;
 
